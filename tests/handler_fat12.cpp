@@ -190,6 +190,7 @@ class CUpdateCallback Z7_final : public IArchiveUpdateCallback, public CMyUnknow
   Z7_IFACE_COM7_IMP(IArchiveUpdateCallback)
 public:
   std::vector<Op> ops;
+  unsigned streamsOpened = 0; // GetStream calls that returned data
 };
 
 Z7_COM7F_IMF(CUpdateCallback::SetTotal(UInt64))
@@ -249,6 +250,7 @@ Z7_COM7F_IMF(CUpdateCallback::GetStream(UInt32 i, ISequentialInStream **s))
   *s = nullptr;
   if (i >= ops.size() || !ops[i].newData) return E_INVALIDARG;
   if (ops[i].isDir) return S_OK;
+  streamsOpened++;
   CMyComPtr<ISequentialInStream> p = new CSeqInStream(ops[i].data);
   *s = p.Detach();
   return S_OK;
@@ -312,9 +314,11 @@ UInt32 IndexOf(const std::vector<std::string> &paths, const std::string &p)
   return (UInt32)-1;
 }
 
-// The File Manager sequence on an already open handler.  Returns the
-// UpdateItems result; the new image is in `out`.
-HRESULT FmUpdate(IInArchive *arc, const std::vector<Op> &ops, std::vector<uint8_t> &out)
+// The File Manager sequence on an already open handler. Returns the
+// UpdateItems result; the new image is in `out`. *streams (if given) gets the
+// number of input streams the plugin opened.
+HRESULT FmUpdate(IInArchive *arc, const std::vector<Op> &ops, std::vector<uint8_t> &out,
+                 unsigned *streams = nullptr)
 {
   CMyComPtr<IOutArchive> outArc;
   HRESULT hr = arc->QueryInterface(IID_IOutArchive, (void **)&outArc);
@@ -331,6 +335,7 @@ HRESULT FmUpdate(IInArchive *arc, const std::vector<Op> &ops, std::vector<uint8_
   CMyComPtr<ISequentialOutStream> os = osSpec;
   hr = outArc->UpdateItems(os, (UInt32)ops.size(), cb);
   out = osSpec->data;
+  if (streams) *streams = cbSpec->streamsOpened;
   return hr;
 }
 
@@ -467,6 +472,16 @@ void TestRefusedUpdates()
   std::fflush(stdout);
   HRESULT hr = FmUpdate(arc, ops, img);
   Check(hr != S_OK && img.empty(), "disk full is refused, no output written");
+
+  // Many files that together don't fit: the plugin stops reading at the
+  // first one past the free space, instead of reading all of them into memory.
+  ops.clear();
+  for (UInt32 i = 0; i < paths.size(); i++) ops.push_back(Keep(i));
+  for (int k = 0; k < 20; k++) ops.push_back(AddFile("f" + std::to_string(k) + ".bin", std::string(300000, 'x')));
+  unsigned streams = 0;
+  hr = FmUpdate(arc, ops, img, &streams);
+  Check(hr != S_OK && img.empty() && streams == 3,
+        "files over the disk size: refused after reading 3 of 20 (" + std::to_string(streams) + ")");
 
   // Folder SUB pointing at cluster 0: listing incomplete, update refused.
   const uint32_t rootOff = (1 + 2 * 3) * 512; // 720 KB: 1 reserved + 2 FATs of 3 sectors

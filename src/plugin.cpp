@@ -933,6 +933,7 @@ private:
     // 2, and adding files moves nothing that was already there.
     std::vector<uint64_t> order;
     order.reserve(numItems);
+    uint64_t dataBytes = 0; // file data read so far; never more than capacity
     for (UInt32 i = 0; i < numItems; i++) {
       Int32 newData = 0, newProps = 0;
       UInt32 old = 0;
@@ -1001,11 +1002,13 @@ private:
           if (hr == S_FALSE) continue; // file could not be opened and the user chose to skip it
           if (FAILED(hr)) return hr;
           if (in) {
+            // Limit by what is still free, not per file: otherwise many big
+            // files would all be read into memory before Build says "disk full".
             bool tooBig = false;
-            if (FAILED(hr = ReadAll(in.p, capacity, it.data, &tooBig))) return hr;
+            if (FAILED(hr = ReadAll(in.p, capacity - dataBytes, it.data, &tooBig))) return hr;
             if (tooBig) {
-              ReportError("file does not fit on a " + std::to_string(capacity / 1024) +
-                          " KB disk: " + Narrow(it.path));
+              ReportError("disk full: the files do not fit on a " + std::to_string(capacity / 1024) +
+                          " KB disk (at " + Narrow(it.path) + ")");
               return ErrorToHresult("disk full");
             }
           }
@@ -1018,6 +1021,12 @@ private:
           ReportError("damaged file in the image: " + Narrow(it.path) +
                       "\nThe image was not changed. Extract what you can, or delete that file first.");
           return E_FAIL;
+        }
+        dataBytes += it.data.size();
+        if (dataBytes > capacity) {
+          ReportError("disk full: the files do not fit on a " + std::to_string(capacity / 1024) +
+                      " KB disk (at " + Narrow(it.path) + ")");
+          return ErrorToHresult("disk full");
         }
       }
       if (newData) {

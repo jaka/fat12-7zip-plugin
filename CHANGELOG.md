@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Updating an image keeps the short (8.3) names of existing files; before, `~N` names could change, breaking paths in batch files.
+- Adding files that don't fit stops with "disk full" as soon as the disk is full, instead of first reading all of them into memory.
 
 ## [1.1.0] - 2026-11-09
 
