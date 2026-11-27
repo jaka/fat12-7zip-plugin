@@ -184,6 +184,10 @@ struct NewItem {
   uint8_t attr = 0; // RO/hidden/system/archive bits; dir bit is implied
   bool hasMTime = false, hasCTime = false, hasATime = false;
   uint64_t mTicks = 0, cTicks = 0, aTicks = 0; // local-time ticks, see above
+  // 8.3 name the item already has on the image ("PROGRA~1", "README.TXT"),
+  // kept on update so paths in batch files keep working. Empty, or not
+  // usable (invalid or taken), means a new one is generated.
+  std::u16string shortName;
   std::vector<uint8_t> data;
 };
 

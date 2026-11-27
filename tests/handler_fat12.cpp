@@ -590,6 +590,72 @@ void TestKeepsPositions()
   Check(FirstRootEntries(img) == sysEntries, "delete: root entries 0, 1: " + FirstRootEntries(img));
 }
 
+// Short (8.3) names of a folder's items, by path, read by the core library.
+std::map<std::string, std::string> ShortNames(const std::vector<uint8_t> &img)
+{
+  std::map<std::string, std::string> m;
+  fat12::Image im;
+  if (!im.Open(img)) return m;
+  for (const fat12::Entry &e : im.Items()) m[Narrow(e.path)] = Narrow(e.shortName);
+  return m;
+}
+
+// Paths in AUTOEXEC.BAT or CONFIG.SYS use short names, so an update must not
+// renumber the ~N names of files that stay where they are.
+void TestKeepsShortNames()
+{
+  std::printf("updates keep short names\n");
+  fat12::BuildOptions o;
+  fat12::GeometryForSizeKB(1440, o.geo);
+  o.nowTicks = fat12::DosToTicks(0x5021, 0);
+  std::vector<fat12::NewItem> items(4);
+  items[0].path = u"Program Files";
+  items[0].isDir = true;
+  items[1].path = u"Program Data";
+  items[1].isDir = true;
+  items[2].path = u"Long file one.txt";
+  items[2].data = {'1'};
+  items[3].path = u"Long file two.txt";
+  items[3].data = {'2'};
+  std::vector<uint8_t> img;
+  std::string err;
+  if (!fat12::Build(o, items, img, &err)) return Check(false, "build: " + err);
+  std::map<std::string, std::string> sn = ShortNames(img);
+  Check(sn["Program Data"] == "PROGRA~2" && sn["Long file two.txt"] == "LONGFI~2.TXT", "source image has ~2 names");
+
+  CMyComPtr<IInArchive> arc;
+  if (g_createObject(&g_clsid, &IID_IInArchive, (void **)&arc) != S_OK || !arc) return Check(false, "CreateObject");
+
+  // Delete the ~1 items and edit "Long file two.txt" (new data, same name).
+  Check(Reopen(arc, img) == S_OK, "open");
+  std::vector<std::string> paths = ListPaths(arc);
+  std::vector<Op> ops;
+  for (UInt32 i = 0; i < paths.size(); i++) {
+    if (paths[i] == "Program Files" || paths[i] == "Long file one.txt") continue;
+    ops.push_back(paths[i] == "Long file two.txt" ? Edit(i, paths[i], "two, edited") : Keep(i));
+  }
+  ops.push_back(AddDir("Program Extra")); // new: must not take PROGRA~2
+  HRESULT hr = FmUpdate(arc, ops, img);
+  sn = ShortNames(img);
+  bool clean = false;
+  std::map<std::string, std::string> c = Contents(img, clean, nullptr);
+  Check(hr == S_OK && clean && sn["Program Data"] == "PROGRA~2", "kept folder keeps PROGRA~2 (" + sn["Program Data"] + ")");
+  Check(hr == S_OK && sn["Long file two.txt"] == "LONGFI~2.TXT" && c["Long file two.txt"] == "two, edited",
+        "edited file keeps LONGFI~2.TXT (" + sn["Long file two.txt"] + ")");
+  Check(hr == S_OK && sn["Program Extra"] == "PROGRA~1", "new folder gets the free PROGRA~1 (" + sn["Program Extra"] + ")");
+
+  // A renamed item gets a short name for its new name.
+  Check(Reopen(arc, img) == S_OK, "reopen");
+  paths = ListPaths(arc);
+  ops.clear();
+  for (UInt32 i = 0; i < paths.size(); i++)
+    ops.push_back(paths[i] == "Long file two.txt" ? Rename(i, "Other name.txt") : Keep(i));
+  hr = FmUpdate(arc, ops, img);
+  sn = ShortNames(img);
+  Check(hr == S_OK && sn["Other name.txt"] == "OTHERN~1.TXT" && sn["Program Data"] == "PROGRA~2",
+        "renamed file gets a new short name (" + sn["Other name.txt"] + ")");
+}
+
 void TestCreateNew()
 {
   std::printf("new image (Add to archive dialog)\n");
@@ -636,6 +702,7 @@ int main(int argc, char **argv)
   TestFileManagerUpdates();
   TestRefusedUpdates();
   TestKeepsPositions();
+  TestKeepsShortNames();
   TestCreateNew();
   std::printf(g_failures ? "SOME HANDLER TESTS FAILED\n" : "ALL HANDLER TESTS PASSED\n");
   return g_failures ? 1 : 0;

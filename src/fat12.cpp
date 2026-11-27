@@ -642,6 +642,20 @@ bool ExactShortName(const std::u16string &longName, const ShortNameState &st, st
   return true;
 }
 
+// A stored short name ("README.TXT") as the padded 11-char form, if it is a
+// valid, still free 8.3 name made of characters Build can write.
+bool KeptShortName(const std::u16string &stored, const ShortNameState &st, std::u16string &out)
+{
+  const size_t dot = stored.find(u'.');
+  const std::u16string b = dot == std::u16string::npos ? stored : stored.substr(0, dot);
+  const std::u16string e = dot == std::u16string::npos ? std::u16string() : stored.substr(dot + 1);
+  if (b.empty() || b.size() > 8 || e.size() > 3 || (dot != std::u16string::npos && e.empty())) return false;
+  for (char16_t c : b + e)
+    if (!IsShortChar(c) || (c >= 'a' && c <= 'z')) return false;
+  out = Pad83(b, e);
+  return !st.used.count(out);
+}
+
 // Returns a free short name for `longName` (11 chars, space padded).  Does
 // not add it to st.used; the caller does that once it keeps the name.
 std::u16string MakeShortNameIn(const std::u16string &longName, ShortNameState &st, bool *needLfn,
@@ -852,9 +866,11 @@ bool Build(const BuildOptions &opt, const std::vector<NewItem> &items, std::vect
   for (Node &d : nodes) {
     if (!d.isDir) continue;
     ShortNameState st;
+    // Pass 0: items that already had a short name on the image keep it.
     // Pass 1: names that are already valid 8.3 keep their exact short name.
+    // Pass 2: the rest get a generated one.
     std::vector<bool> done(d.children.size(), false);
-    for (int pass = 0; pass < 2; pass++) {
+    for (int pass = 0; pass < 3; pass++) {
       for (size_t k = 0; k < d.children.size(); k++) {
         if (done[k]) continue;
         Node &c = nodes[d.children[k]];
@@ -862,6 +878,15 @@ bool Build(const BuildOptions &opt, const std::vector<NewItem> &items, std::vect
         uint8_t cf;
         std::u16string s;
         if (pass == 0) {
+          if (c.item < 0 || !KeptShortName(items[c.item].shortName, st, s)) continue;
+          // No LFN only if the short name spells the name exactly (with case flags).
+          std::u16string exact;
+          if (!ExactShortName(c.name, ShortNameState(), exact, &lfn, &cf) || exact != s) {
+            lfn = true;
+            cf = 0;
+          }
+        }
+        else if (pass == 1) {
           if (!ExactShortName(c.name, st, s, &lfn, &cf) || lfn) continue;
         }
         else {

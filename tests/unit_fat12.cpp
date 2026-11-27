@@ -11,7 +11,8 @@
 //   - directory-tree building gives a byte-identical image,
 //   - building a big directory takes linear, not quadratic/cubic, time,
 //   - Build refuses trees that Image::Open could not list completely,
-//   - lfn=off and copied boot sectors (boot code is kept).
+//   - lfn=off and copied boot sectors (boot code is kept),
+//   - stored short names are kept on rebuild.
 //
 // Build without AddressSanitizer (it replaces operator new itself):
 //   g++ -std=c++17 -O2 -fsanitize=undefined tests/unit_fat12.cpp src/fat12.cpp
@@ -440,6 +441,50 @@ void TestBuildOptions()
         "DOS 4+ boot sector: code kept, extended BPB written");
 }
 
+// An update passes each existing item's stored short name; Build keeps it, so
+// deleting a sibling does not renumber the ~N names.
+void TestKeptShortNames()
+{
+  std::printf("kept short names\n");
+  fat12::BuildOptions o = FixedOptions(1440);
+  std::vector<fat12::NewItem> it(3);
+  it[0].path = u"Program Files";
+  it[0].isDir = true;
+  it[1].path = u"Program Data";
+  it[1].isDir = true;
+  it[2].path = u"readme.txt";
+  std::vector<uint8_t> img;
+  std::string err;
+  fat12::Image im;
+  bool ok = fat12::Build(o, it, img, &err) && im.Open(img) && im.Items().size() == 3;
+  Check(ok && im.Items()[1].shortName == u"PROGRA~2", "second similar name gets ~2");
+
+  // Delete "Program Files"; the others carry their short names over.
+  std::vector<fat12::NewItem> kept(it.begin() + 1, it.end());
+  kept[0].shortName = im.Items()[1].shortName;
+  kept[1].shortName = im.Items()[2].shortName;
+  fat12::NewItem added; // new item: its generated name must not take PROGRA~2
+  added.path = u"Program Stuff";
+  added.isDir = true;
+  kept.push_back(added);
+  ok = fat12::Build(o, kept, img, &err) && im.Open(img) && !im.HeadersWarning() && im.Items().size() == 3;
+  Check(ok && im.Items()[0].path == u"Program Data" && im.Items()[0].shortName == u"PROGRA~2",
+        "kept ~2 short name after deleting the ~1 sibling, LFN still there");
+  Check(ok && im.Items()[1].path == u"readme.txt" && im.Items()[1].shortName == u"README.TXT",
+        "kept exact 8.3 name keeps its lowercase spelling");
+  Check(ok && im.Items()[2].shortName == u"PROGRA~1", "new item gets a free ~N name");
+
+  // Unusable stored names (invalid, or a duplicate) fall back to generated ones.
+  std::vector<fat12::NewItem> bad(2);
+  bad[0].path = u"a b";
+  bad[0].shortName = u"A B";
+  bad[1].path = u"c";
+  bad[1].shortName = u"A B";
+  ok = fat12::Build(o, bad, img, &err) && im.Open(img) && !im.HeadersWarning() && im.Items().size() == 2;
+  Check(ok && im.Items()[0].shortName == u"AB~1" && im.Items()[1].shortName == u"C",
+        "invalid stored short names are regenerated");
+}
+
 int main(int argc, char **argv)
 {
   if (argc < 2) {
@@ -461,6 +506,7 @@ int main(int argc, char **argv)
   TestBigDirectoryTime();
   TestBuildLimits();
   TestBuildOptions();
+  TestKeptShortNames();
   std::printf(g_failures ? "SOME UNIT TESTS FAILED\n" : "ALL UNIT TESTS PASSED\n");
   return g_failures ? 1 : 0;
 }

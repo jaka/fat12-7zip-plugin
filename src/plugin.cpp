@@ -983,6 +983,16 @@ private:
         if (!it.cTicks) it.hasCTime = false;
         if (!it.aTicks) it.hasATime = false;
       }
+      const bool inImage = opened_ && old < img_.Items().size();
+      // An item still at its old path keeps its short name (PROGRA~1 stays
+      // PROGRA~1 when a sibling is deleted). A renamed one gets a new one.
+      if (inImage) {
+        const fat12::Entry &e = img_.Items()[old];
+        std::u16string p = it.path;
+        for (char16_t &c : p)
+          if (c == u'\\') c = u'/';
+        if (p == e.path) it.shortName = e.shortName;
+      }
 
       if (!it.isDir) {
         if (newData) {
@@ -1014,7 +1024,6 @@ private:
         if (FAILED(hr = cb->SetOperationResult(kUpdateResult_OK))) return hr;
         if (FAILED(hr = cb->SetCompleted(&done))) return hr;
       }
-      const bool inImage = opened_ && old < img_.Items().size();
       order.push_back(inImage ? old : ((uint64_t)1 << 32) + i);
       items.push_back(std::move(it));
     }

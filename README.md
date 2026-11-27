@@ -135,6 +135,9 @@ boot sector; its boot code is kept, including DOS 3.x boot code.
 
 ## Notes
 
+- Files that are already on an image keep their short (8.3) names when the
+  image is updated, so `PROGRA~2` stays `PROGRA~2` even after `PROGRA~1` is
+  deleted. A renamed file gets a new short name.
 - Updating an image rewrites it completely, with files stored contiguously.
   The original boot sector (boot code, OEM name, serial) is kept. Files that
   are already on the image keep their order, so on a DOS system disk `IO.SYS`
@@ -252,6 +255,7 @@ It also runs `tests/unit_fat12.cpp`, which checks the core directly:
 - a directory of 10,000 similar names builds in under 2 seconds
 - `Build()` refuses trees that `Image::Open` could not list completely
   (more than 64 nested folders, or too many long paths)
+- `Build()` keeps the short names of files already on the image
 
 And `tests/handler_fat12.cpp`, which loads the plugin and drives it the way
 the 7-Zip File Manager does: it updates the image through the handler that

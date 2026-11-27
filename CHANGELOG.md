@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Updating an image keeps the short (8.3) names of existing files; before, `~N` names could change, breaking paths in batch files.
+
 ## [1.1.0] - 2026-11-09
 
 - Updating an image keeps existing files in place (DOS system disks stay bootable).
