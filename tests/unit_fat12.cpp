@@ -12,7 +12,8 @@
 //   - building a big directory takes linear, not quadratic/cubic, time,
 //   - Build refuses trees that Image::Open could not list completely,
 //   - lfn=off and copied boot sectors (boot code is kept),
-//   - stored short names are kept on rebuild.
+//   - stored short names are kept on rebuild,
+//   - DOS 1.x disks (no BPB) are detected, without a label from boot code.
 //
 // Build without AddressSanitizer (it replaces operator new itself):
 //   g++ -std=c++17 -O2 -fsanitize=undefined tests/unit_fat12.cpp src/fat12.cpp
@@ -485,6 +486,50 @@ void TestKeptShortNames()
         "invalid stored short names are regenerated");
 }
 
+// DOS 1.x disks have no BPB and often no 55 AA. Offsets 36-61 are boot code
+// there, so 0x29 at offset 38 must not be taken for an extended BPB.
+void TestDos1Disks()
+{
+  std::printf("DOS 1.x disks (no BPB)\n");
+  fat12::BuildOptions o = FixedOptions(160);
+  std::vector<fat12::NewItem> it(1);
+  it[0].path = u"HELLO.TXT";
+  it[0].data = {'h', 'i'};
+  std::vector<uint8_t> img;
+  std::string err;
+  if (!fat12::Build(o, it, img, &err)) return Check(false, "build 160 KB image: " + err);
+  for (size_t i = 3; i < 62; i++) img[i] = (uint8_t)(0x90 + i); // boot code where the BPB would be
+  img[38] = 0x29;
+  for (size_t i = 0; i < 11; i++) img[43 + i] = (uint8_t)('A' + i);
+  img[510] = img[511] = 0;
+  fat12::Image im;
+  bool ok = im.Open(img) && !im.HeadersWarning() && im.Items().size() == 1 && im.Items()[0].path == u"HELLO.TXT";
+  Check(ok && im.Geo().totalSectors == 320, "opens by size and media byte");
+  Check(ok && im.VolumeLabel().empty() && im.VolumeSerial() == 0, "no label or serial read from the boot code");
+  Check(fat12::IsArc(img.data(), img.size()) == 1, "IsArc accepts it (needed for unknown file extensions)");
+  Check(fat12::IsArc(img.data(), 514) == 2, "IsArc needs the FAT's first bytes");
+  img[512] = 0xF0; // not a DOS 1.x media byte
+  Check(fat12::IsArc(img.data(), img.size()) == 0 && !im.Open(img), "other media bytes are rejected");
+  std::vector<uint8_t> zeros(4096, 0);
+  Check(fat12::IsArc(zeros.data(), zeros.size()) == 0, "IsArc rejects zeros");
+
+  // Rebuilding with writeBpb = false copies the boot sector unchanged.
+  img[512] = 0xFE;
+  const std::vector<uint8_t> boot(img.begin(), img.begin() + 512);
+  o.bootSector = &boot;
+  o.writeBpb = false;
+  it.resize(2);
+  it[1].path = u"MORE.TXT";
+  it[1].data = {'m'};
+  std::vector<uint8_t> img2;
+  ok = fat12::Build(o, it, img2, &err) && im.Open(img2) && !im.HeadersWarning() && im.Items().size() == 2;
+  Check(ok && !im.HasBpb() && std::equal(boot.begin(), boot.end(), img2.begin()),
+        "rebuild keeps the boot sector byte for byte, still read as DOS 1.x");
+  o.bootSector = nullptr;
+  ok = fat12::Build(o, it, img2, &err);
+  Check(!ok && err == "no boot sector to keep", "writeBpb = false needs a boot sector (" + err + ")");
+}
+
 int main(int argc, char **argv)
 {
   if (argc < 2) {
@@ -507,6 +552,7 @@ int main(int argc, char **argv)
   TestBuildLimits();
   TestBuildOptions();
   TestKeptShortNames();
+  TestDos1Disks();
   std::printf(g_failures ? "SOME UNIT TESTS FAILED\n" : "ALL UNIT TESTS PASSED\n");
   return g_failures ? 1 : 0;
 }

@@ -318,18 +318,37 @@ void TicksToDos(uint64_t ticks, uint16_t &date, uint16_t &time, uint8_t &tenths)
 
 // ================================================================ reading
 
+namespace {
+
+// DOS 1.x disks have no BPB: the only marker is the media byte at the start
+// of the FAT, followed by FF FF. Returns the matching format (160-360 KB) for
+// an image of `size` bytes, or null; size 0 matches any of them.
+const StdFormat *Dos1Format(const uint8_t *p, uint64_t size)
+{
+  for (const StdFormat &f : kStdFormats) {
+    if (f.kb > 360 || (size && (uint64_t)f.kb * 1024 != size)) continue;
+    if (p[512] == f.media && p[513] == 0xFF && p[514] == 0xFF) return &f;
+  }
+  return nullptr;
+}
+
+} // namespace
+
 unsigned IsArc(const uint8_t *p, size_t size)
 {
   if (size < 512) return 2;
-  if (Get16(p + 510) != 0xAA55) return 0;
-  if (p[0] != 0xEB && p[0] != 0xE9) return 0;
   Geometry g;
-  if (!ParseBpb(p, g)) return 0;
-  uint32_t c = g.DataClusters();
-  if (c == 0 || c > kMaxFat12Clusters) return 0;
-  // A FAT12 FAT needs 1.5 bytes per cluster.
-  if ((uint64_t)g.sectorsPerFat * g.bytesPerSector * 2 / 3 < c + 2) return 0;
-  return 1;
+  if (Get16(p + 510) == 0xAA55 && (p[0] == 0xEB || p[0] == 0xE9) && ParseBpb(p, g)) {
+    uint32_t c = g.DataClusters();
+    if (c == 0 || c > kMaxFat12Clusters) return 0;
+    // A FAT12 FAT needs 1.5 bytes per cluster.
+    if ((uint64_t)g.sectorsPerFat * g.bytesPerSector * 2 / 3 < c + 2) return 0;
+    return 1;
+  }
+  // No BPB: maybe a DOS 1.x disk (often without 55 AA too). The file size is
+  // not known here; Image::Open checks it.
+  if (size < 515) return 2;
+  return Dos1Format(p, 0) ? 1 : 0;
 }
 
 bool Image::Open(std::vector<uint8_t> data, std::string *err)
@@ -345,27 +364,22 @@ bool Image::Open(std::vector<uint8_t> data, std::string *err)
     return false;
   }
   const uint8_t *p = data_.data();
-  bool ok = ParseBpb(p, geo_);
-  if (ok) {
+  // Only a BPB has the extended fields (serial, label at 38-53). On a DOS 1.x
+  // disk those bytes are boot code, which may contain 0x29 at offset 38.
+  const bool hasBpb = hasBpb_ = ParseBpb(p, geo_);
+  if (hasBpb) {
     if (p[38] == 0x29) {
       serial_ = Get32(p + 39);
     }
   }
   else {
-    // DOS 1.x disks have no BPB: identify them by size and the media byte
-    // stored at the start of the FAT.
-    for (const StdFormat &f : kStdFormats) {
-      if (f.kb > 360 || (uint64_t)f.kb * 1024 != data_.size()) continue;
-      if (p[512] == f.media && p[513] == 0xFF && p[514] == 0xFF) {
-        GeometryForSizeKB(f.kb, geo_);
-        ok = true;
-        break;
-      }
+    // DOS 1.x disks have no BPB: identify them by size and the media byte.
+    const StdFormat *f = data_.size() >= 515 ? Dos1Format(p, data_.size()) : nullptr;
+    if (!f) {
+      SetErr(err, "no valid FAT boot sector");
+      return false;
     }
-  }
-  if (!ok) {
-    SetErr(err, "no valid FAT boot sector");
-    return false;
+    GeometryForSizeKB(f->kb, geo_);
   }
 
   const uint32_t clusters = geo_.DataClusters();
@@ -400,7 +414,7 @@ bool Image::Open(std::vector<uint8_t> data, std::string *err)
   const uint8_t *root = data_.data() + (size_t)geo_.FirstRootSector() * geo_.bytesPerSector;
   ParseDir(root, geo_.rootEntries, -1, std::u16string(), 0);
 
-  if (label_.empty() && ok && p[38] == 0x29) {
+  if (label_.empty() && hasBpb && p[38] == 0x29) {
     std::u16string l;
     for (int i = 0; i < 11; i++) l += OemToUnicode(p[43 + i]);
     while (!l.empty() && l.back() == u' ') l.pop_back();
@@ -767,6 +781,64 @@ std::string Narrow(const std::u16string &s)
   return r;
 }
 
+// Fills in the boot sector: a copy of opt.bootSector or a default one, with
+// the geometry (BPB) of opt.geo.
+void WriteBootSector(const BuildOptions &opt, uint8_t *bs)
+{
+  const Geometry &g = opt.geo;
+  // Boot code starts at the jump target. Fields past it are left alone in a
+  // copied boot sector: DOS 3.x boot sectors have no extended BPB (offsets
+  // 36-61) and keep code there (MS-DOS 3.3 jumps to 0x36).
+  size_t codeStart = 512;
+  if (opt.bootSector && opt.bootSector->size() >= 512 && (*opt.bootSector)[0] != 0) {
+    std::memcpy(bs, opt.bootSector->data(), 512);
+    if (bs[0] == 0xEB)
+      codeStart = 2u + bs[1];
+    else if (bs[0] == 0xE9)
+      codeStart = std::min<size_t>(512, 3u + Get16(bs + 1));
+  }
+  else {
+    static const uint8_t kJump[3] = {0xEB, 0x3C, 0x90};
+    std::memcpy(bs, kJump, 3);
+    std::memcpy(bs + 3, "MSDOS5.0", 8);
+    // Boot code at 0x3E: print a message, wait for a key, reboot.
+    static const char kMsg[] = "\r\nNon-system disk. Press any key to reboot.\r\n";
+    uint8_t code[] = {0xFA, 0x31, 0xC0, 0x8E, 0xD8, 0x8E,
+                      0xD0, 0xBC, 0x00, 0x7C, 0xFB, 0xFC, // cli; ds=ss=0; sp=7C00; sti; cld
+                      0xBE, 0x00, 0x00,                   // mov si, msg
+                      0xAC, 0x08, 0xC0, 0x74, 0x09, 0xB4,
+                      0x0E, 0xBB, 0x07, 0x00, 0xCD, 0x10,  // lodsb; or al,al; jz +9; teletype
+                      0xEB, 0xF2,                          // jmp lodsb
+                      0x30, 0xE4, 0xCD, 0x16, 0xCD, 0x19}; // xor ah,ah; int 16h; int 19h
+    const uint16_t msgAddr = (uint16_t)(0x7C00 + 0x3E + sizeof(code));
+    Set16(code + 13, msgAddr);
+    std::memcpy(bs + 0x3E, code, sizeof(code));
+    std::memcpy(bs + 0x3E + sizeof(code), kMsg, sizeof(kMsg));
+  }
+  Set16(bs + 11, g.bytesPerSector);
+  bs[13] = g.sectorsPerCluster;
+  Set16(bs + 14, g.reservedSectors);
+  bs[16] = g.numFats;
+  Set16(bs + 17, g.rootEntries);
+  Set16(bs + 19, g.totalSectors < 65536 ? (uint16_t)g.totalSectors : 0);
+  bs[21] = g.media;
+  Set16(bs + 22, g.sectorsPerFat);
+  Set16(bs + 24, g.sectorsPerTrack);
+  Set16(bs + 26, g.numHeads);
+  if (codeStart >= 32) Set32(bs + 28, g.hiddenSectors);
+  if (codeStart >= 36) Set32(bs + 32, g.totalSectors < 65536 ? 0 : g.totalSectors);
+  if (codeStart >= 62) { // extended BPB (DOS 4.0+)
+    bs[36] = 0x00;       // drive number (floppy)
+    bs[37] = 0;
+    bs[38] = 0x29; // extended boot signature
+    Set32(bs + 39, opt.serial ? opt.serial : (uint32_t)(opt.nowTicks / kTicksPerSec * 2654435761u));
+    LabelBytes(opt.label.empty() ? u"NO NAME" : opt.label, bs + 43);
+    std::memcpy(bs + 54, "FAT12   ", 8);
+  }
+  bs[510] = 0x55;
+  bs[511] = 0xAA;
+}
+
 } // namespace
 
 bool Build(const BuildOptions &opt, const std::vector<NewItem> &items, std::vector<uint8_t> &out,
@@ -943,57 +1015,16 @@ bool Build(const BuildOptions &opt, const std::vector<NewItem> &items, std::vect
 
   // Boot sector
   uint8_t *bs = img;
-  // Boot code starts at the jump target.  Fields past it are left alone in a
-  // copied boot sector: DOS 3.x boot sectors have no extended BPB (offsets
-  // 36-61) and keep code there (MS-DOS 3.3 jumps to 0x36).
-  size_t codeStart = 512;
-  if (opt.bootSector && opt.bootSector->size() >= 512 && (*opt.bootSector)[0] != 0) {
+  if (!opt.writeBpb) {
+    if (!opt.bootSector || opt.bootSector->size() < 512) {
+      SetErr(err, "no boot sector to keep");
+      return false;
+    }
     std::memcpy(bs, opt.bootSector->data(), 512);
-    if (bs[0] == 0xEB)
-      codeStart = 2u + bs[1];
-    else if (bs[0] == 0xE9)
-      codeStart = std::min<size_t>(512, 3u + Get16(bs + 1));
   }
   else {
-    static const uint8_t kJump[3] = {0xEB, 0x3C, 0x90};
-    std::memcpy(bs, kJump, 3);
-    std::memcpy(bs + 3, "MSDOS5.0", 8);
-    // Boot code at 0x3E: print a message, wait for a key, reboot.
-    static const char kMsg[] = "\r\nNon-system disk. Press any key to reboot.\r\n";
-    uint8_t code[] = {0xFA, 0x31, 0xC0, 0x8E, 0xD8, 0x8E,
-                      0xD0, 0xBC, 0x00, 0x7C, 0xFB, 0xFC, // cli; ds=ss=0; sp=7C00; sti; cld
-                      0xBE, 0x00, 0x00,                   // mov si, msg
-                      0xAC, 0x08, 0xC0, 0x74, 0x09, 0xB4,
-                      0x0E, 0xBB, 0x07, 0x00, 0xCD, 0x10,  // lodsb; or al,al; jz +9; teletype
-                      0xEB, 0xF2,                          // jmp lodsb
-                      0x30, 0xE4, 0xCD, 0x16, 0xCD, 0x19}; // xor ah,ah; int 16h; int 19h
-    const uint16_t msgAddr = (uint16_t)(0x7C00 + 0x3E + sizeof(code));
-    Set16(code + 13, msgAddr);
-    std::memcpy(bs + 0x3E, code, sizeof(code));
-    std::memcpy(bs + 0x3E + sizeof(code), kMsg, sizeof(kMsg));
+    WriteBootSector(opt, bs);
   }
-  Set16(bs + 11, g.bytesPerSector);
-  bs[13] = g.sectorsPerCluster;
-  Set16(bs + 14, g.reservedSectors);
-  bs[16] = g.numFats;
-  Set16(bs + 17, g.rootEntries);
-  Set16(bs + 19, g.totalSectors < 65536 ? (uint16_t)g.totalSectors : 0);
-  bs[21] = g.media;
-  Set16(bs + 22, g.sectorsPerFat);
-  Set16(bs + 24, g.sectorsPerTrack);
-  Set16(bs + 26, g.numHeads);
-  if (codeStart >= 32) Set32(bs + 28, g.hiddenSectors);
-  if (codeStart >= 36) Set32(bs + 32, g.totalSectors < 65536 ? 0 : g.totalSectors);
-  if (codeStart >= 62) { // extended BPB (DOS 4.0+)
-    bs[36] = 0x00;       // drive number (floppy)
-    bs[37] = 0;
-    bs[38] = 0x29; // extended boot signature
-    Set32(bs + 39, opt.serial ? opt.serial : (uint32_t)(opt.nowTicks / kTicksPerSec * 2654435761u));
-    LabelBytes(opt.label.empty() ? u"NO NAME" : opt.label, bs + 43);
-    std::memcpy(bs + 54, "FAT12   ", 8);
-  }
-  bs[510] = 0x55;
-  bs[511] = 0xAA;
 
   // FAT
   std::vector<uint8_t> fat((size_t)g.sectorsPerFat * bps, 0);

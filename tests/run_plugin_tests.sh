@@ -128,5 +128,24 @@ mkfs.fat -C "$W/bootsrc.ima" 1440 > /dev/null 2>&1
 grep -q "boot sector file is shorter than 512 bytes" "$W/boot.log" && [ ! -e "$W/badboot.ima" ] \
   && ok "bad boot file rejected" || { bad "bad boot file"; cat "$W/boot.log"; }
 
+# --- DOS 1.x disk (no BPB, no 55 AA): opens even with an unknown extension,
+# and boot code that looks like an extended BPB (0x29 at 38) gives no label
+"$Z" a -tf12 -msize=160k "$W/dos1.bin" "$W/extra.txt" > /dev/null 2>&1
+printf '\x90%.0s' $(seq 3 61) | dd of="$W/dos1.bin" bs=1 seek=3 conv=notrunc status=none
+printf '\x29\x00\x00\x00\x00ABCDEFGHIJK' | dd of="$W/dos1.bin" bs=1 seek=38 conv=notrunc status=none
+printf '\x00\x00' | dd of="$W/dos1.bin" bs=1 seek=510 conv=notrunc status=none
+"$Z" l "$W/dos1.bin" > "$W/dos1.log" 2>&1
+grep -q "^Type = f12" "$W/dos1.log" && grep -q " extra.txt$" "$W/dos1.log" && ! grep -q "^Label" "$W/dos1.log" \
+  && ok "DOS 1.x disk opens as .bin, no label from boot code" || { bad "DOS 1.x disk"; cat "$W/dos1.log"; }
+# adding a file keeps the boot sector (boot code where the BPB would be) byte for byte
+head -c 512 "$W/dos1.bin" > "$W/dos1.boot"; echo more > "$W/more.txt"
+"$Z" a "$W/dos1.bin" "$W/more.txt" > "$W/dos1.log" 2>&1 && cmp -s <(head -c 512 "$W/dos1.bin") "$W/dos1.boot" \
+  && [ "$(stat -c %s "$W/dos1.bin")" = 163840 ] && "$Z" l "$W/dos1.bin" 2>/dev/null | grep -q " more.txt$" \
+  && ok "DOS 1.x disk update keeps its boot sector" || { bad "DOS 1.x disk update"; cat "$W/dos1.log"; }
+# resizing gives a normal image with a fresh boot sector
+"$Z" a -msize=720k "$W/dos1.bin" "$W/more.txt" > "$W/dos1.log" 2>&1 && [ "$(stat -c %s "$W/dos1.bin")" = 737280 ] \
+  && fsck.fat -n "$W/dos1.bin" > /dev/null 2>&1 && "$Z" l "$W/dos1.bin" 2>/dev/null | grep -q " extra.txt$" \
+  && ok "DOS 1.x disk resized to 720 KB" || { bad "DOS 1.x disk resize"; cat "$W/dos1.log"; }
+
 [ $fail = 0 ] && echo "ALL PLUGIN TESTS PASSED" || echo "SOME PLUGIN TESTS FAILED"
 exit $fail

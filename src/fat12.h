@@ -144,6 +144,12 @@ public:
   // cluster chain (data read so far is still returned in `out`).
   bool ReadFile(size_t index, std::vector<uint8_t> &out) const;
 
+  // False for a DOS 1.x disk: no BPB, identified by size and media byte.
+  bool HasBpb() const
+  {
+    return hasBpb_;
+  }
+
   // Raw access, used when copying the boot sector on update.
   const std::vector<uint8_t> &Raw() const
   {
@@ -166,6 +172,7 @@ private:
   uint32_t serial_ = 0;
   bool warning_ = false;
   bool incomplete_ = false; // implies warning_
+  bool hasBpb_ = false;
   // Parse budgets: keep work and memory proportional to the input size even
   // for hostile images (cross-linked directories, deep long paths).
   std::vector<bool> dirSeen_;  // directory first clusters already parsed
@@ -200,6 +207,10 @@ struct BuildOptions {
   // file): its first 512 bytes are copied, then the geometry fields are
   // filled in, except those that overlap its boot code (see Build).
   const std::vector<uint8_t> *bootSector = nullptr;
+  // false: copy bootSector unchanged, with no BPB (DOS 1.x disks, whose boot
+  // code is where the BPB would go). Only for the DOS 1.x geometries (160 to
+  // 360 KB): the image is then identified by its size and media byte.
+  bool writeBpb = true;
   bool lfn = true; // false: no long file name entries, uppercase 8.3 names only
 };
 

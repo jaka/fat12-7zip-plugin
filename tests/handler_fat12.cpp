@@ -671,6 +671,39 @@ void TestKeepsShortNames()
         "renamed file gets a new short name (" + sn["Other name.txt"] + ")");
 }
 
+// A DOS 1.x disk has boot code where the BPB would be. Adding a file must
+// leave the boot sector unchanged.
+void TestDos1Update()
+{
+  std::printf("DOS 1.x disk (no BPB) update\n");
+  fat12::BuildOptions o;
+  fat12::GeometryForSizeKB(160, o.geo);
+  o.nowTicks = fat12::DosToTicks(0x5021, 0);
+  std::vector<fat12::NewItem> items(1);
+  items[0].path = u"HELLO.TXT";
+  items[0].data = {'h', 'i'};
+  std::vector<uint8_t> img;
+  std::string err;
+  if (!fat12::Build(o, items, img, &err)) return Check(false, "build: " + err);
+  for (size_t i = 3; i < 510; i++) img[i] = (uint8_t)(i * 13 + 1); // boot code, no BPB
+  img[510] = img[511] = 0;
+  const std::vector<uint8_t> boot(img.begin(), img.begin() + 512);
+
+  CMyComPtr<IInArchive> arc;
+  if (g_createObject(&g_clsid, &IID_IInArchive, (void **)&arc) != S_OK || !arc) return Check(false, "CreateObject");
+  Check(Reopen(arc, img) == S_OK, "open DOS 1.x disk");
+  std::vector<std::string> paths = ListPaths(arc);
+  std::vector<Op> ops;
+  for (UInt32 i = 0; i < paths.size(); i++) ops.push_back(Keep(i));
+  ops.push_back(AddFile("MORE.TXT", "more"));
+  const HRESULT hr = FmUpdate(arc, ops, img);
+  bool clean = false;
+  std::map<std::string, std::string> c = Contents(img, clean, nullptr);
+  Check(hr == S_OK && clean && img.size() == 163840 && c["HELLO.TXT"] == "hi" && c["MORE.TXT"] == "more",
+        "add: " + Describe(c));
+  Check(img.size() >= 512 && std::equal(boot.begin(), boot.end(), img.begin()), "add: boot sector unchanged");
+}
+
 void TestCreateNew()
 {
   std::printf("new image (Add to archive dialog)\n");
@@ -718,6 +751,7 @@ int main(int argc, char **argv)
   TestRefusedUpdates();
   TestKeepsPositions();
   TestKeepsShortNames();
+  TestDos1Update();
   TestCreateNew();
   std::printf(g_failures ? "SOME HANDLER TESTS FAILED\n" : "ALL HANDLER TESTS PASSED\n");
   return g_failures ? 1 : 0;

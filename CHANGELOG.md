@@ -4,6 +4,7 @@
 
 - Updating an image keeps the short (8.3) names of existing files; before, `~N` names could change, breaking paths in batch files.
 - Adding files that don't fit stops with "disk full" as soon as the disk is full, instead of first reading all of them into memory.
+- MS-DOS 1.x disks (no BPB): updating one keeps its boot sector unchanged (before, a BPB was written over part of the boot code); boot code no longer shows up as a volume label; they open with any file extension.
 
 ## [1.1.0] - 2026-11-09
 

@@ -895,6 +895,17 @@ private:
     if (opened_) {
       opt.serial = img_.VolumeSerial();
       opt.bootSector = &img_.Raw();
+      // DOS 1.x disk: no BPB, and its boot code is where the BPB would go.
+      // At the same size, keep the boot sector unchanged (the image is still
+      // identified by size and media byte). At another size the old boot code
+      // can't load DOS anyway, so start from a fresh boot sector instead of
+      // writing a BPB into the middle of that code.
+      if (!img_.HasBpb()) {
+        if (opt.geo.ImageBytes() == img_.Geo().ImageBytes())
+          opt.writeBpb = false;
+        else
+          opt.bootSector = nullptr;
+      }
     }
     std::vector<uint8_t> bootFile;
     if (!bootPath_.empty()) {
@@ -904,6 +915,7 @@ private:
         return E_INVALIDARG;
       }
       opt.bootSector = &bootFile;
+      opt.writeBpb = true; // a new boot sector, even on a DOS 1.x disk
     }
     opt.lfn = lfn_;
     opt.nowTicks = NowLocalTicks();

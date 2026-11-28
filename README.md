@@ -13,8 +13,8 @@ these images.
 - Volume label, timestamps (modified / created / accessed), attributes
 - Add, delete, rename and update files in existing images, which keep their
   size, label, serial number and boot sector
-- Opens DOS 1.x disks that have no BPB, and handles damaged images without
-  crashing (bad files are reported as data errors)
+- Handles damaged images without crashing (bad files are reported as data
+  errors)
 
 ## Requirements
 
@@ -135,6 +135,10 @@ boot sector; its boot code is kept, including DOS 3.x boot code.
 
 ## Notes
 
+- MS-DOS 1.x disks (160 KB to 360 KB, with no BPB in the boot sector) can be
+  listed, extracted and updated. Their boot sector is kept unchanged. If you
+  resize one with `size=`, it gets a new boot sector with a BPB, because the
+  DOS 1.x boot code would not work at the new size anyway.
 - Files that are already on an image keep their short (8.3) names when the
   image is updated, so `PROGRA~2` stays `PROGRA~2` even after `PROGRA~1` is
   deleted. A renamed file gets a new short name.
@@ -256,6 +260,8 @@ It also runs `tests/unit_fat12.cpp`, which checks the core directly:
 - `Build()` refuses trees that `Image::Open` could not list completely
   (more than 64 nested folders, or too many long paths)
 - `Build()` keeps the short names of files already on the image
+- DOS 1.x disks without a BPB are detected, and their boot code is not read
+  as a volume label
 
 And `tests/handler_fat12.cpp`, which loads the plugin and drives it the way
 the 7-Zip File Manager does: it updates the image through the handler that
