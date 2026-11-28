@@ -59,18 +59,18 @@ struct Geometry {
 };
 
 // Standard PC floppy formats, by size in KiB: 160, 180, 320, 360, 720,
-// 1200, 1440, 1680 (DMF), 2880.  Other sizes (up to ~32 MiB) get a computed
-// generic FAT12 layout.  Returns false if the size cannot hold FAT12.
+// 1200, 1440, 1680 (DMF), 2880. Other sizes (up to ~32 MiB) get a computed
+// generic FAT12 layout. Returns false if the size cannot hold FAT12.
 bool GeometryForSizeKB(uint32_t sizeKB, Geometry &g);
 
 // Parses a user size spec into KiB: "1.44", "1,44", "1.44m", "1.2M", "2.88",
-// "720", "720k", "360KB", "dmf".  Floppy "megabytes" are 1000 KiB, so
-// 1.44 -> 1440.  Plain integers >= 100 are KiB, smaller ones are MB.
+// "720", "720k", "360KB", "dmf". Floppy "megabytes" are 1000 KiB, so
+// 1.44 -> 1440. Plain integers >= 100 are KiB, smaller ones are MB.
 bool ParseSizeSpec(const std::u16string &spec, uint32_t &kb);
 
 // ---------------------------------------------------------------- times
 
-// DOS timestamps are local time without a zone.  These helpers convert
+// DOS timestamps are local time without a zone. These helpers convert
 // between DOS date/time and a FILETIME-style tick count (100 ns since
 // 1601-01-01) *in the same (local) time base*; the caller converts to UTC.
 uint64_t DosToTicks(uint16_t date, uint16_t time, uint8_t tenthsOf10ms = 0);
@@ -107,7 +107,7 @@ struct Entry {
 
 class Image {
 public:
-  // Parses the image.  On failure returns false and fills *err.
+  // Parses the image. On failure returns false and fills *err.
   // Images whose cluster count exceeds the FAT12 limit are rejected.
   bool Open(std::vector<uint8_t> data, std::string *err = nullptr);
 
@@ -134,13 +134,13 @@ public:
   } // non-fatal structural damage
   // Part of the directory tree could not be read (broken, looped or
   // cross-linked folders, or a parse limit hit), so files may be missing from
-  // Items().  Rebuilding the image from Items() would drop them.
+  // Items(). Rebuilding the image from Items() would drop them.
   bool ListingIncomplete() const
   {
     return incomplete_;
   }
 
-  // Reads the contents of file item `index`.  Returns false on a broken
+  // Reads the contents of file item `index`. Returns false on a broken
   // cluster chain (data read so far is still returned in `out`).
   bool ReadFile(size_t index, std::vector<uint8_t> &out) const;
 
@@ -180,7 +180,7 @@ private:
   uint64_t pathCharsLeft_ = 0; // path characters we may still store
 };
 
-// Quick check for 7-Zip signature probing.  0 = no, 1 = yes, 2 = need more.
+// Quick check for 7-Zip signature probing. 0 = no, 1 = yes, 2 = need more.
 unsigned IsArc(const uint8_t *p, size_t size);
 
 // ---------------------------------------------------------------- writing
@@ -214,7 +214,7 @@ struct BuildOptions {
   bool lfn = true; // false: no long file name entries, uppercase 8.3 names only
 };
 
-// Builds a complete image.  Returns false and sets *err when the items do not
+// Builds a complete image. Returns false and sets *err when the items do not
 // fit (disk full, root directory full, bad names, ...).
 bool Build(const BuildOptions &opt, const std::vector<NewItem> &items, std::vector<uint8_t> &out,
            std::string *err);

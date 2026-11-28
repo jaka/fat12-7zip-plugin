@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 jaka
 # End-to-end tests: drive the real 7-Zip (Linux build) with the plugin in
-# its Formats/ folder.   Usage: tests/run_plugin_tests.sh <dir-with-7z-and-Formats> <workdir>
+# its Formats/ folder. Usage: tests/run_plugin_tests.sh <dir-with-7z-and-Formats> <workdir>
 set -u
 Z="$(cd "$1" && pwd)/7z"
 rm -rf "$2"; mkdir -p "$2"; W=$(cd "$2" && pwd)   # absolute: tests cd around

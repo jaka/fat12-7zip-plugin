@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.1.1] - 2026-11-28
 
 - Updating an image keeps the short (8.3) names of existing files; before, `~N` names could change, breaking paths in batch files.
 - Adding files that don't fit stops with "disk full" as soon as the disk is full, instead of first reading all of them into memory.
@@ -18,6 +18,3 @@
 ## [1.0.0] - 2026-11-07
 
 First release.
-
-[1.1.0]: https://github.com/jaka/fat12-7zip-plugin/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/jaka/fat12-7zip-plugin/releases/tag/v1.0.0

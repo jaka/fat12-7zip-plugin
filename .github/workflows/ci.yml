@@ -26,7 +26,7 @@ env:
   LANG: C.UTF-8 # 7-Zip needs a UTF-8 locale for the Unicode file name tests
   LC_ALL: C.UTF-8
   # 7-Zip source: the Linux plugin build and the handler test need its headers
-  # and Common/MyWindows.cpp.  Pinned by hash.
+  # and Common/MyWindows.cpp. Pinned by hash.
   SEVENZIP_SRC_URL: https://www.7-zip.org/a/7z2600-src.tar.xz
   SEVENZIP_SRC_SHA256: 3e596155744af055a77fc433c703d54e3ea9212246287b5b1436a6beac060f16
 
@@ -78,7 +78,7 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates git make clang libclang-rt-dev
       - uses: actions/checkout@v7
       - name: Fuzz
-        # Replays tests/fuzz_regress first.  Limits per input: 5 s, 512 MB RSS,
+        # Replays tests/fuzz_regress first. Limits per input: 5 s, 512 MB RSS,
         # 128 MB per allocation (see Makefile).
         run: make fuzz FUZZ_RUNS=30000 FUZZ_SEED=${{ github.run_number }}
       - name: Keep failing input
@@ -121,7 +121,7 @@ jobs:
           if-no-files-found: error
 
   # Publishes a GitHub Release when a version tag (v1.2.3) is pushed and every
-  # other job passed.  Ordinary pushes stop after the jobs above.
+  # other job passed. Ordinary pushes stop after the jobs above.
   #   git tag v1.0.0 && git push origin v1.0.0
   release:
     name: Publish release
@@ -149,7 +149,7 @@ jobs:
           ver=${GITHUB_REF_NAME#v}
           mkdir release
           cp "dist/fat12-7zip-plugin-$ver-setup.exe" release/
-          # DLLs for installing by hand.  Release files need unique names;
+          # DLLs for installing by hand. Release files need unique names;
           # 7-Zip loads every file in Formats, whatever it is called.
           cp dist/x64/fat12.dll release/fat12-x64.dll
           cp dist/x86/fat12.dll release/fat12-x86.dll

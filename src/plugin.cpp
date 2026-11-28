@@ -233,7 +233,7 @@ bool IsGuiHost()
 
 // Finds the topmost visible, captioned top-level window of this process
 // (EnumWindows walks in Z order) - in 7zG that is the "Compressing" progress
-// window.  Hidden helper windows (IME etc.) are skipped.
+// window. Hidden helper windows (IME etc.) are skipped.
 BOOL CALLBACK FindOwnerProc(HWND w, LPARAM lp)
 {
   DWORD pid = 0;
@@ -244,10 +244,10 @@ BOOL CALLBACK FindOwnerProc(HWND w, LPARAM lp)
   return FALSE; // stop: the first match is the topmost one
 }
 
-// Owner for our dialogs.  An owned window always stays above its owner, so
-// the size dialog can never end up behind 7-Zip's progress window.  The
+// Owner for our dialogs. An owned window always stays above its owner, so
+// the size dialog can never end up behind 7-Zip's progress window. The
 // progress window may appear a moment after UpdateItems() starts, so wait
-// for it up to maxWaitMs.  Returns NULL if 7-Zip shows no window at all.
+// for it up to maxWaitMs. Returns NULL if 7-Zip shows no window at all.
 HWND OwnerWindow(DWORD maxWaitMs = 0)
 {
   for (DWORD waited = 0;; waited += 50) {
@@ -446,7 +446,7 @@ HRESULT ErrorToHresult(const std::string &err)
 }
 
 // Reads the first sector of a boot sector file or of a bootable disk image
-// (boot=<file>).  It must start with a jump and end with the 55 AA signature.
+// (boot=<file>). It must start with a jump and end with the 55 AA signature.
 bool ReadBootSector(const std::u16string &path, std::vector<uint8_t> &out, std::string &why)
 {
   out.assign(512, 0);
@@ -863,7 +863,7 @@ private:
   HRESULT DoUpdate(ISequentialOutStream *outStream, UInt32 numItems, IArchiveUpdateCallback *cb)
   {
     // The new image is built only from the listed items, so files in folders
-    // that could not be read would be dropped without a word.  Refuse before
+    // that could not be read would be dropped without a word. Refuse before
     // asking for a size; 7-Zip then leaves the original file untouched.
     if (opened_ && img_.ListingIncomplete()) {
       ReportError("some folders in the image are damaged, so not all files are listed; updating it "
@@ -938,7 +938,7 @@ private:
     std::vector<fat12::NewItem> items;
     items.reserve(numItems);
     // Build() places files (directory entries and clusters) in the order it
-    // gets them, and 7-Zip passes them sorted by name.  Sort them back:
+    // gets them, and 7-Zip passes them sorted by name. Sort them back:
     // files already in the image keep their original order (directory order,
     // which on a DOS system disk is also cluster order), new files go last.
     // So IO.SYS / MSDOS.SYS stay the first two entries, IO.SYS keeps cluster
@@ -1028,7 +1028,7 @@ private:
         }
         else if (!img_.ReadFile(old, it.data)) {
           // Copying it would replace the original with a silently truncated
-          // file.  7-Zip writes to a temporary file, so aborting here leaves
+          // file. 7-Zip writes to a temporary file, so aborting here leaves
           // the original image untouched.
           ReportError("damaged file in the image: " + Narrow(it.path) +
                       "\nThe image was not changed. Extract what you can, or delete that file first.");

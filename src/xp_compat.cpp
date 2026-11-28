@@ -4,7 +4,7 @@
 //
 // GCC 13's libgcc (gthr-win32.o, pulled in by C++ exception handling)
 // imports kernel32!GetThreadId, which exists only on Vista / Server 2003
-// and later.  The XP loader refuses DLLs with unresolved imports, so we
+// and later. The XP loader refuses DLLs with unresolved imports, so we
 // provide the import slot ourselves: the linker resolves __imp_GetThreadId
 // here instead of importing it from kernel32.
 //
@@ -62,7 +62,7 @@ void *xp_imp_GetThreadId = (void *)&GetThreadIdShim;
 #endif
 
 // Size: libstdc++'s default terminate handler prints the uncaught exception's
-// demangled type name, which links in the 48 KB C++ demangler.  That name is
+// demangled type name, which links in the 48 KB C++ demangler. That name is
 // no use to a 7-Zip user; terminate quietly, as MSVC builds do.
 #include <cstdlib>
 namespace __gnu_cxx {

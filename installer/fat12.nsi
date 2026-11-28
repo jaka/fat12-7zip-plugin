@@ -3,9 +3,9 @@
 ; fat12.nsi - NSIS installer for the 7-Zip FAT12 plugin (Windows 2000 and later).
 ;
 ; Copies fat12.dll into the Formats folder of every 7-Zip it finds: the x64 DLL
-; into 64-bit 7-Zip, the x86 DLL into 32-bit 7-Zip.  The bitness of a 7-Zip
+; into 64-bit 7-Zip, the x86 DLL into 32-bit 7-Zip. The bitness of a 7-Zip
 ; folder is read from the PE header of its 7z.dll, so a mismatched DLL is never
-; installed.  Also registers an uninstaller in Add/Remove Programs.
+; installed. Also registers an uninstaller in Add/Remove Programs.
 ;
 ; Build (needs NSIS 3.x; on Linux: apt install nsis):
 ;   make installer                      (builds the DLLs first)
@@ -218,16 +218,16 @@ FunctionEnd
   ${EndIf}
 !macroend
 
-; Remove <7-Zip>\Formats\fat12.dll now.  A DLL that a running 7-Zip has
+; Remove <7-Zip>\Formats\fat12.dll now. A DLL that a running 7-Zip has
 ; loaded can't be deleted, but it can be renamed: move it out of Formats (7-Zip
 ; tries to load every file there) and delete the renamed copy at the next
-; reboot.  Never schedule Formats\fat12.dll itself for deletion at reboot: a
+; reboot. Never schedule Formats\fat12.dll itself for deletion at reboot: a
 ; new copy may be written to that path before the reboot.
-; Is the plugin in <7-Zip>\Formats loaded by a running 7-Zip?  Windows refuses
+; Is the plugin in <7-Zip>\Formats loaded by a running 7-Zip? Windows refuses
 ; write access to a loaded DLL, so opening it for append (which changes
-; nothing) fails exactly then.  The user can close 7-Zip and retry, go on
-; anyway (MoveOutDll then moves the loaded copy aside), or cancel.  Silent
-; mode goes on.  Defined for setup and for the uninstaller (un. prefix).
+; nothing) fails exactly then. The user can close 7-Zip and retry, go on
+; anyway (MoveOutDll then moves the loaded copy aside), or cancel. Silent
+; mode goes on. Defined for setup and for the uninstaller (un. prefix).
 !macro DefineCheckInUse UN IGNORE_TEXT
 Function ${UN}CheckInUse  ; in: $R0 = 7-Zip folder
   ${IfNot} ${FileExists} "$R0\Formats\fat12.dll"
@@ -257,7 +257,7 @@ FunctionEnd
     Rename "${DIR}\Formats\fat12.dll" "${DIR}\fat12.dll.old"
     Delete /REBOOTOK "${DIR}\fat12.dll.old"
     ; No restart needed: 7-Zip never loads fat12.dll.old (outside Formats),
-    ; so the new plugin works once 7-Zip is restarted.  The leftover goes at
+    ; so the new plugin works once 7-Zip is restarted. The leftover goes at
     ; the next restart, whenever that is, or with the next setup / uninstall.
     SetRebootFlag false
     DetailPrint "7-Zip is using the old plugin: restart 7-Zip."
@@ -275,7 +275,7 @@ FunctionEnd
 
 ; A reinstall into a different 7-Zip folder: remove the copy from the folder
 ; recorded last time, or it would stay behind (uninstall knows only one
-; folder per bitness).  Runs before installing; if both name the same folder
+; folder per bitness). Runs before installing; if both name the same folder
 ; spelled differently (case, trailing backslash), MoveOutDll is harmless and
 ; the new copy is installed right after.
 !macro RemovePrevious VALUE DIR

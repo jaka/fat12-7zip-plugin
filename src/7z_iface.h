@@ -3,7 +3,7 @@
 // 7z_iface.h - the subset of the 7-Zip plugin ABI used by this plugin.
 //
 // Mirrors CPP/7zip/IStream.h, IProgress.h and Archive/IArchive.h from the
-// 7-Zip source (checked against 7-Zip 26.00).  The vtable layouts and GUIDs
+// 7-Zip source (checked against 7-Zip 26.00). The vtable layouts and GUIDs
 // must match exactly, so don't reorder methods.
 #pragma once
 

@@ -604,7 +604,7 @@ void Image::ParseDir(const uint8_t *p, size_t numEntries, int parent, const std:
 namespace {
 
 // Short names already used in one directory, plus the next ~N tail to try
-// for each basis name.  Every tail below a basis's counter is known to be
+// for each basis name. Every tail below a basis's counter is known to be
 // taken, so starting there gives the same result as starting at ~1, without
 // re-testing them for every file (which made big directories cubic).
 struct ShortNameState {
@@ -620,7 +620,7 @@ std::u16string Pad83(std::u16string b, std::u16string e)
 }
 
 // Step 1 of MakeShortName: is `longName` already a valid 8.3 name (possibly
-// all-lowercase base and/or ext) that is still free?  Sets *needLfn for
+// all-lowercase base and/or ext) that is still free? Sets *needLfn for
 // mixed case, which keeps the exact spelling in an LFN.
 bool ExactShortName(const std::u16string &longName, const ShortNameState &st, std::u16string &out,
                     bool *needLfn, uint8_t *caseFlags)
@@ -670,7 +670,7 @@ bool KeptShortName(const std::u16string &stored, const ShortNameState &st, std::
   return !st.used.count(out);
 }
 
-// Returns a free short name for `longName` (11 chars, space padded).  Does
+// Returns a free short name for `longName` (11 chars, space padded). Does
 // not add it to st.used; the caller does that once it keeps the name.
 std::u16string MakeShortNameIn(const std::u16string &longName, ShortNameState &st, bool *needLfn,
                                uint8_t *caseFlags)
@@ -864,7 +864,7 @@ bool Build(const BuildOptions &opt, const std::vector<NewItem> &items, std::vect
   std::vector<Node> nodes(1);
   nodes[0].isDir = true;
   // Finds a child by name without scanning all siblings (that was quadratic
-  // for big directories).  Key: parent node index (two UTF-16 units) followed
+  // for big directories). Key: parent node index (two UTF-16 units) followed
   // by the name upper-cased with Upper(), so names match case-insensitively.
   std::unordered_map<std::u16string, int> childIndex;
   auto childKey = [](int dir, const std::u16string &name) {
@@ -1166,10 +1166,10 @@ bool Build(const BuildOptions &opt, const std::vector<NewItem> &items, std::vect
     std::memcpy(dst, data.data(), data.size());
   }
 
-  // Catch-all: the image must read back without warnings.  Image::Open caps
+  // Catch-all: the image must read back without warnings. Image::Open caps
   // the total length of all paths (and other totals) to bound memory on
   // hostile images; a legitimate tree can exceed that cap, e.g. thousands of
-  // long names in a very deep folder.  Fail here instead of writing an image
+  // long names in a very deep folder. Fail here instead of writing an image
   // whose listing would silently stop partway.
   Image check;
   if (!check.Open(out, nullptr) || check.HeadersWarning()) {

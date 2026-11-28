@@ -332,7 +332,7 @@ void TestTreeBuilding()
   std::string err;
   const bool ok = fat12::Build(o, it, img, &err);
   // Image produced by the original sibling-scan implementation, with the
-  // volume label moved after the root files (1.1.0).  If this
+  // volume label moved after the root files (1.1.0). If this
   // changes, the directory layout changed: check that it was intended.
   const uint64_t kExpected = 0x7f9afd5cfe3b5b99ull;
   char hex[32];

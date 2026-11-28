@@ -4,11 +4,11 @@
 // Manager does, through 7-Zip's own interface headers.
 //
 // The 7z command line creates a fresh handler for every update
-// (CreateObject with IID_IOutArchive).  The File Manager instead keeps the
+// (CreateObject with IID_IOutArchive). The File Manager instead keeps the
 // handler that opened the image, asks *it* for IOutArchive, calls
 // SetProperties(NULL, NULL, 0), runs UpdateItems with the old items mapped
-// by index, then Close()s and re-Open()s the same object.  None of that is
-// covered by run_plugin_tests.sh, so this test does it directly.  Using
+// by index, then Close()s and re-Open()s the same object. None of that is
+// covered by run_plugin_tests.sh, so this test does it directly. Using
 // 7-Zip's headers (not src/7z_iface.h) also checks that our copy of the ABI
 // matches.
 //
@@ -526,7 +526,7 @@ std::string Join(const std::vector<std::string> &v)
 }
 
 // A DOS system disk as SYS writes it: IO.SYS first in the root directory
-// and at cluster 2, MSDOS.SYS second.  Updates must keep files that are
+// and at cluster 2, MSDOS.SYS second. Updates must keep files that are
 // already on the disk where they are (7-Zip passes items sorted by name).
 void TestKeepsPositions()
 {

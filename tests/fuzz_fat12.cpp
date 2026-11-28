@@ -127,7 +127,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
 // No single allocation may exceed 128 MiB (like libFuzzer's -malloc_limit_mb):
 // a parser that sizes a buffer from header fields fails here instead of
-// quietly allocating gigabytes.  ASAN_OPTIONS in the environment overrides it.
+// quietly allocating gigabytes. ASAN_OPTIONS in the environment overrides it.
 extern "C" const char *__asan_default_options()
 {
   return "max_allocation_size_mb=128:allocator_may_return_null=0";

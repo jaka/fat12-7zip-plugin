@@ -19,7 +19,7 @@
 
 .PHONY: all dll zip installer test lint fuzz format format-check clean
 
-# Strict warnings that must stay clean.  Not enabled: -Wold-style-cast,
+# Strict warnings that must stay clean. Not enabled: -Wold-style-cast,
 # -Wuseless-cast, -Wsign-conversion (reviewed: style only / guarded indices).
 LINT_FLAGS = -fsyntax-only -Werror -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
              -Wcast-qual -Wnull-dereference -Wduplicated-cond -Wduplicated-branches \
@@ -31,7 +31,7 @@ CXX_FILES  = $(wildcard src/*.cpp src/*.h tests/*.cpp)
 all: dll
 
 # ---- Windows DLLs (MinGW-w64 cross-compile) --------------------------------
-# x86 DLL: Windows 2000 and later; x64 DLL: XP x64 and later.  The PE header's
+# x86 DLL: Windows 2000 and later; x64 DLL: XP x64 and later. The PE header's
 # OS/subsystem version must say so: the linker default (6.0) won't load on 2000/XP.
 CROSS_x64   = x86_64-w64-mingw32-
 CROSS_x86   = i686-w64-mingw32-
@@ -42,7 +42,7 @@ WIN_SRCS     = src/plugin.cpp src/fat12.cpp src/xp_compat.cpp
 WIN_DEPS     = $(WIN_SRCS) src/fat12.h src/7z_iface.h src/fat12.def
 # Keep in sync with the MinGW branch of CMakeLists.txt.
 # -Os and per-function sections + --gc-sections: drop unused code (mostly from the
-# static C++ runtime).  The DLL is small and I/O-bound, so -Os costs nothing noticeable.
+# static C++ runtime). The DLL is small and I/O-bound, so -Os costs nothing noticeable.
 WIN_CXXFLAGS = -std=c++17 -Os -ffunction-sections -fdata-sections -Wall -Wextra -Wno-non-virtual-dtor $(WIN_DEFS)
 WIN_LDFLAGS  = -shared -static -static-libgcc -static-libstdc++ -s -Wl,--enable-stdcall-fixup,--gc-sections
 WIN_LIBS     = -loleaut32 -luser32
