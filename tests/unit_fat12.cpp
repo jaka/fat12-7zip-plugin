@@ -11,6 +11,7 @@
 //   - directory-tree building gives a byte-identical image,
 //   - building a big directory takes linear, not quadratic/cubic, time,
 //   - Build refuses trees that Image::Open could not list completely,
+//   - Build refuses two files that map to the same FAT name,
 //   - lfn=off and copied boot sectors (boot code is kept),
 //   - stored short names are kept on rebuild,
 //   - DOS 1.x disks (no BPB) are detected, without a label from boot code.
@@ -28,8 +29,10 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <new>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -233,7 +236,14 @@ std::string ShortNameListing()
 {
   fat12::BuildOptions o = FixedOptions(2880);
   std::vector<fat12::NewItem> it;
+  // Build rejects two files whose names differ only in case; the first
+  // spelling is the one that ends up in the directory, so skip the rest.
+  std::set<std::string> seen;
   auto add = [&](const std::string &p, bool dir = false) {
+    std::string key = p;
+    for (char &c : key)
+      if (c >= 'a' && c <= 'z') c = (char)(c - 32);
+    if (!seen.insert(key).second) return;
     fat12::NewItem n;
     n.path = U(p);
     n.isDir = dir;
@@ -317,9 +327,16 @@ void TestTreeBuilding()
     add(u"Docs/Report " + U(std::to_string(i)) + u".txt");
     add(u"DOCS/sub/File" + U(std::to_string(i)));
   }
-  add(u"docs/report 5.TXT"); // case duplicate of an existing file: later one wins
-  add(u"Docs\\Sub\\file7");  // backslashes, different case
-  add(u"Café/x.txt");        // Latin-1 case folding: one directory
+  // Was a case duplicate "docs/report 5.TXT" whose data won; duplicates are
+  // now rejected (see below), so give the file that data to keep the image.
+  it[10].data.assign((size_t)(seq % 7) * 100, (uint8_t)seq);
+  seq++;
+  // Was a case duplicate "Docs\\Sub\\file7" whose data won. Same image:
+  // spell the original with backslashes and give it that data.
+  it[15].path = u"DOCS\\sub\\File7";
+  it[15].data.assign((size_t)(seq % 7) * 100, (uint8_t)seq);
+  seq++;
+  add(u"Café/x.txt"); // Latin-1 case folding: one directory
   add(u"CAFÉ/y.txt");
   add(u"café/Z.TXT");
   add(u"./a/./b/c.txt");
@@ -345,6 +362,26 @@ void TestTreeBuilding()
   err.clear();
   Check(!fat12::Build(o, clash, img, &err) && err == "name used both as file and directory: X",
         "file/directory name clash is rejected");
+
+  // Two files that map to one FAT name: keeping either would lose the other.
+  std::vector<fat12::NewItem> dup(2);
+  dup[0].path = u"Docs/A.TXT";
+  dup[1].path = u"docs/a.txt";
+  err.clear();
+  bool ok2 = fat12::Build(o, dup, img, &err);
+  Check(!ok2 && err.find("two files have the same name") == 0,
+        "files differing only in case are rejected (" + err + ")");
+  dup[0].path = u"a?.txt"; // sanitized to "a_.txt"
+  dup[1].path = u"a_.txt";
+  err.clear();
+  Check(!fat12::Build(o, dup, img, &err) && err.find("two files have the same name") == 0,
+        "files sanitized to the same name are rejected");
+  dup[0].path = u"Dir/x";
+  dup[0].isDir = false;
+  dup[1].path = u"DIR";
+  dup[1].isDir = true;
+  err.clear();
+  Check(fat12::Build(o, dup, img, &err), "a folder named again in another case is merged");
 }
 
 void TestBigDirectoryTime()
@@ -399,6 +436,52 @@ void TestBuildLimits()
   ok = fat12::Build(o, it, img, &err);
   Check(!ok && err.find("could not be read back completely") != std::string::npos,
         "tree over the total path length limit is rejected (" + err + ")");
+
+  // FAT allows 65536 entries per directory, "." and ".." included.
+  const fat12::BuildOptions big = FixedOptions(8192);
+  it.assign(65534, fat12::NewItem());
+  for (size_t i = 0; i < it.size(); i++) it[i].path = U("D/F" + std::to_string(i));
+  err.clear();
+  ok = fat12::Build(big, it, img, &err);
+  Check(ok && im.Open(img) && !im.HeadersWarning() && im.Items().size() == 65535,
+        "folder with 65536 entries builds and reads back completely");
+
+  // Hostile variant: the folder's cluster chain goes on past 65536 entries.
+  // The extra entry is not listed, so the listing must be flagged incomplete.
+  if (ok) {
+    const fat12::Geometry &g = im.Geo();
+    const uint32_t cb = g.ClusterBytes();
+    const uint32_t last = im.Items()[0].firstCluster + 65536 * 32 / cb - 1;
+    auto fatAt = [&](uint32_t c) { return img.data() + g.FirstFatSector() * g.bytesPerSector + c + c / 2; };
+    auto getFat = [&](uint32_t c) {
+      const uint8_t *q = fatAt(c);
+      const uint16_t v = (uint16_t)(q[0] | (q[1] << 8));
+      return (c & 1) ? (uint16_t)(v >> 4) : (uint16_t)(v & 0xFFF);
+    };
+    auto setFat = [&](uint32_t c, uint16_t v) {
+      for (unsigned f = 0; f < g.numFats; f++) {
+        uint8_t *q = fatAt(c) + f * g.sectorsPerFat * g.bytesPerSector;
+        uint16_t w = (uint16_t)(q[0] | (q[1] << 8));
+        w = (c & 1) ? (uint16_t)((w & 0x000F) | (v << 4)) : (uint16_t)((w & 0xF000) | (v & 0xFFF));
+        q[0] = (uint8_t)w;
+        q[1] = (uint8_t)(w >> 8);
+      }
+    };
+    uint32_t extra = 2;
+    while (getFat(extra) != 0) extra++;
+    setFat(last, (uint16_t)extra);
+    setFat(extra, 0xFFF);
+    uint8_t *e = img.data() + (g.FirstDataSector() + (extra - 2) * g.sectorsPerCluster) * g.bytesPerSector;
+    std::memcpy(e, "EXTRA   TXT", 11);
+    e[11] = fat12::kAttrArchive;
+    Check(im.Open(img) && im.ListingIncomplete(), "folder chain longer than 65536 entries is flagged incomplete");
+  }
+
+  it.push_back(fat12::NewItem());
+  it.back().path = u"D/one more";
+  err.clear();
+  ok = fat12::Build(big, it, img, &err);
+  Check(!ok && err.find("too many files in folder D") == 0, "folder over 65536 entries is rejected (" + err + ")");
 }
 
 // lfn=off writes 8.3 names only; a copied boot sector keeps its boot code,

@@ -4,5 +4,5 @@
 #pragma once
 #define FAT12_VER_MAJOR 1
 #define FAT12_VER_MINOR 1
-#define FAT12_VER_PATCH 1
-#define FAT12_VER_STR "1.1.1"
+#define FAT12_VER_PATCH 2
+#define FAT12_VER_STR "1.1.2"

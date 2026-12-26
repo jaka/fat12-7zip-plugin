@@ -59,7 +59,7 @@ struct Geometry {
 };
 
 // Standard PC floppy formats, by size in KiB: 160, 180, 320, 360, 720,
-// 1200, 1440, 1680 (DMF), 2880. Other sizes (up to ~32 MiB) get a computed
+// 1200, 1440, 1680 (DMF), 2880. Other sizes (up to 128 MiB) get a computed
 // generic FAT12 layout. Returns false if the size cannot hold FAT12.
 bool GeometryForSizeKB(uint32_t sizeKB, Geometry &g);
 
@@ -158,12 +158,15 @@ public:
 
 private:
   uint16_t FatEntry(uint32_t cluster) const;
-  bool ReadChain(uint16_t first, uint64_t maxBytes, std::vector<uint8_t> &out) const;
+  // *more (if given) is set when reading stopped at maxBytes although the
+  // chain goes on, or the last cluster was only partly read.
+  bool ReadChain(uint16_t first, uint64_t maxBytes, std::vector<uint8_t> &out, bool *more = nullptr) const;
   void Incomplete()
   {
     warning_ = incomplete_ = true;
   }
-  void ParseDir(const uint8_t *p, size_t numEntries, int parent, const std::u16string &prefix, int depth);
+  // Returns true if it reached the end-of-directory marker (a 0 entry).
+  bool ParseDir(const uint8_t *p, size_t numEntries, int parent, const std::u16string &prefix, int depth);
 
   std::vector<uint8_t> data_;
   Geometry geo_;

@@ -41,6 +41,8 @@ void SetErr(std::string *err, const std::string &msg)
 const uint32_t kMaxFat12Clusters = 4084; // >= 4085 clusters means FAT16
 const unsigned kMaxDepth = 64;
 const size_t kMaxItems = 1u << 20;
+const uint32_t kMaxDirEntries = 65536; // per directory, including "." and ".."
+const uint64_t kMaxDirBytes = (uint64_t)kMaxDirEntries * 32;
 const uint64_t kMaxPathChars = 16u << 20; // 32 MiB of UTF-16 paths in total
 
 // Code page 437, bytes 0x80..0xFF.
@@ -442,9 +444,10 @@ uint64_t Image::FreeBytes() const
   return n * geo_.ClusterBytes();
 }
 
-bool Image::ReadChain(uint16_t first, uint64_t maxBytes, std::vector<uint8_t> &out) const
+bool Image::ReadChain(uint16_t first, uint64_t maxBytes, std::vector<uint8_t> &out, bool *more) const
 {
   out.clear();
+  if (more) *more = false;
   const uint32_t clusters = geo_.DataClusters();
   const uint32_t cb = geo_.ClusterBytes();
   uint32_t c = first;
@@ -455,11 +458,13 @@ bool Image::ReadChain(uint16_t first, uint64_t maxBytes, std::vector<uint8_t> &o
     size_t n = (size_t)std::min<uint64_t>(cb, maxBytes - out.size());
     if (off > data_.size() || n > data_.size() - off) return false; // past the end of a truncated image
     out.insert(out.end(), data_.begin() + off, data_.begin() + off + n);
+    if (more && n < cb) *more = true;
     uint16_t next = FatEntry(c);
     if (next >= 0xFF8) return true; // end of chain
     if (next == 0xFF7 || next < 2) return out.size() >= maxBytes && next != 0xFF7;
     c = next;
   }
+  if (more) *more = true; // stopped at maxBytes, the chain goes on
   return true;
 }
 
@@ -473,7 +478,7 @@ bool Image::ReadFile(size_t index, std::vector<uint8_t> &out) const
   return ok && out.size() == e.size;
 }
 
-void Image::ParseDir(const uint8_t *p, size_t numEntries, int parent, const std::u16string &prefix,
+bool Image::ParseDir(const uint8_t *p, size_t numEntries, int parent, const std::u16string &prefix,
                      int depth)
 {
   std::u16string lfn(20 * 13, u'\0');
@@ -483,7 +488,7 @@ void Image::ParseDir(const uint8_t *p, size_t numEntries, int parent, const std:
 
   for (size_t i = 0; i < numEntries; i++) {
     const uint8_t *e = p + i * 32;
-    if (e[0] == 0) break;
+    if (e[0] == 0) return true;
     if (e[0] == 0xE5) {
       lfnValid = false;
       continue;
@@ -552,7 +557,7 @@ void Image::ParseDir(const uint8_t *p, size_t numEntries, int parent, const std:
     const uint64_t pathChars = (uint64_t)prefix.size() + name.size() + shortName.size();
     if (items_.size() >= kMaxItems || pathChars > pathCharsLeft_) {
       Incomplete();
-      return;
+      return false;
     }
     pathCharsLeft_ -= pathChars;
     Entry it;
@@ -590,13 +595,18 @@ void Image::ParseDir(const uint8_t *p, size_t numEntries, int parent, const std:
         Incomplete();
         continue;
       }
+      // FAT allows at most 65536 entries per directory. If the chain goes on
+      // past that (or past the budget) without an end marker, the rest of the
+      // directory is not listed: flag it, or an update would drop those files.
       std::vector<uint8_t> dir;
-      if (!ReadChain(it.firstCluster, std::min<uint64_t>(65536u * 32, dirBytesLeft_), dir)) Incomplete();
+      bool more = false;
+      if (!ReadChain(it.firstCluster, std::min<uint64_t>(kMaxDirBytes, dirBytesLeft_), dir, &more)) Incomplete();
       dirBytesLeft_ -= dir.size();
       std::u16string sub = items_[idx].path + u"/";
-      ParseDir(dir.data(), dir.size() / 32, idx, sub, depth + 1);
+      if (!ParseDir(dir.data(), dir.size() / 32, idx, sub, depth + 1) && more) Incomplete();
     }
   }
+  return false;
 }
 
 // ================================================================ writing
@@ -916,7 +926,15 @@ bool Build(const BuildOptions &opt, const std::vector<NewItem> &items, std::vect
           SetErr(err, "name used both as file and directory: " + Narrow(items[i].path));
           return false;
         }
-        if (last) nodes[found].item = (int)i; // later duplicate wins
+        if (last && !wantDir && nodes[found].item >= 0) {
+          // Two files would get the same name (FAT ignores case, and
+          // SanitizeComponent maps some characters to '_'): keeping only one
+          // would lose the other without a word.
+          SetErr(err, "two files have the same name on the disk (names ignore case): " +
+                          Narrow(items[nodes[found].item].path) + " and " + Narrow(items[i].path));
+          return false;
+        }
+        if (last) nodes[found].item = (int)i;
       }
       else {
         Node n;
@@ -978,6 +996,13 @@ bool Build(const BuildOptions &opt, const std::vector<NewItem> &items, std::vect
     uint32_t n = 0;
     for (int ch : d.children) n += 1 + (nodes[ch].needLfn ? (uint32_t)(nodes[ch].name.size() + 12) / 13 : 0);
     d.dirEntries = n;
+    if (&d != &nodes[0] && n + 2 > kMaxDirEntries) {
+      std::u16string path = d.name;
+      for (int p = d.parent; p > 0; p = nodes[p].parent) path = nodes[p].name + u"/" + path;
+      SetErr(err, "too many files in folder " + Narrow(path) + ": " + std::to_string(n + 2) +
+                      " directory entries needed, FAT allows " + std::to_string(kMaxDirEntries));
+      return false;
+    }
   }
   nodes[0].dirEntries += opt.label.empty() ? 0 : 1;
   if (nodes[0].dirEntries > g.rootEntries) {

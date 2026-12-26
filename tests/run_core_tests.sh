@@ -49,7 +49,8 @@ done
 # label + timestamps visible to 7-Zip
 7z l -slt "$W/t1440.img" > "$W/slt.txt"
 grep -q "Path = A long file name with spaces.text" "$W/slt.txt" && ok "LFN visible in 7z" || bad "LFN in 7z"
-mt=$(date -r "$S/README.TXT" +"%Y-%m-%d %H:%M"); grep -A12 "Path = README.TXT" "$W/slt.txt" | grep -q "Modified = $mt" && ok "mtime preserved" || { bad "mtime"; grep -A12 "Path = README.TXT" "$W/slt.txt"; }
+# fat12tool stores UTC as the DOS time, so compare in UTC whatever the local zone is
+mt=$(date -u -r "$S/README.TXT" +"%Y-%m-%d %H:%M"); grep -A12 "Path = README.TXT" "$W/slt.txt" | grep -q "Modified = $mt" && ok "mtime preserved" || { bad "mtime"; grep -A12 "Path = README.TXT" "$W/slt.txt"; }
 $TOOL list "$W/t1440.img" | head -1 | grep -q "label=TESTDISK" && ok "volume label" || bad "label"
 $TOOL list "$W/t1440.img" | grep -q "LOWER.TXT | lower.txt" && ok "lowercase 8.3 via NT case flags" || bad "case flags"
 $TOOL list "$W/t1440.img" | grep -q "LONGFI~1.TXT" && ok "numeric-tail short names" || bad "short names"

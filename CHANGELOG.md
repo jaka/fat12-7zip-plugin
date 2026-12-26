@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.1.2] - 2026-12-26
+
+- Two files that would get the same name on the disk (names differing only in case, or only in characters FAT does not allow) are now an error; before, one of them was silently dropped.
+- Folders with more than 65536 directory entries are refused when writing, and flagged as incompletely listed when reading (so such an image is not updated); before, the files past the limit silently disappeared.
+
 ## [1.1.1] - 2026-11-28
 
 - Updating an image keeps the short (8.3) names of existing files; before, `~N` names could change, breaking paths in batch files.
